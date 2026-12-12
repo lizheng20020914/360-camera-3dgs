@@ -8,11 +8,10 @@ Windows + NVIDIA CUDA. [中文说明](README.zh-CN.md)
 
 ## Walkthroughs from the 50,000-step model
 
-Both 20-second loops were rendered from the final Capstone model (2,276,428 Gaussians).
+The 20-second loop was rendered from the final Capstone model (2,276,428 Gaussians).
 
 ![Final model walkthrough 1](assets/walk.gif)
 
-![Final model walkthrough 2](assets/walk_glass_corridor.gif)
 
 ## Reconstruction pipeline
 
@@ -179,57 +178,7 @@ runs/capstone/
         └── scene_walkthrough.mp4      # Optional perspective video
 ~~~
 
-## Install
 
-Reference environment: Python 3.10 x64, RTX 4060 Laptop 8 GB, CUDA COLMAP 4.1.1, PyTorch 2.4.1 cu124, gsplat 1.5.3 built for that Torch/CUDA combination. Install [COLMAP](https://github.com/colmap/colmap) and [FFmpeg](https://ffmpeg.org/) with v360 and libx264. Keep ffprobe beside ffmpeg. Set executable paths below or use PATH.
-
-~~~powershell
-py -3.10 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cu124
-python -m pip install -r requirements.txt
-$env:FFMPEG = 'C:\tools\ffmpeg\bin\ffmpeg.exe'
-$env:COLMAP = 'C:\tools\colmap\bin\colmap.exe'
-python -c "import torch; from gsplat.cuda import _backend; assert torch.cuda.is_available() and _backend._C is not None"
-python -m unittest discover -s tests
-~~~
-
-Use a matching [gsplat](https://github.com/nerfstudio-project/gsplat) binary wheel or install CUDA Toolkit 12.4 and Visual Studio C++ Build Tools for JIT compilation in a developer shell. First use may download YOLO weights. Offline users can put yolo11s-seg.pt and fallback yolo11n-seg.pt in models/.
-
-## Run
-
-Choose one command per experiment. Quote paths containing spaces.
-
-~~~powershell
-python run.py mid.insv high.insv --output runs/capstone --preview
-python run.py --pair front.mp4 back.mp4 --output runs/paired --preview
-python run.py capture.360 --output runs/gopro --preview
-~~~
-
-Dual-track INSV/MP4 inputs require two synchronized streams. Multiple recordings share relative time zero. Use --independent to disable cross-recording matching. The GoPro MAX adapter expects two 4096×1344 EAC tracks. It projects two 176° views at 2048², leaving a gap around the seam. In-camera stitching errors can persist. Single-track ERP is unsupported.
-
-Use --extract-only for an input check, --steps to change the training budget or --train-python to select a separate training interpreter. In another terminal run the dashboard with the same output path. It refreshes every five seconds after video preparation.
-
-~~~powershell
-python progress360.py --output runs/capstone
-python verify_360_outputs.py --output runs/capstone
-~~~
-
-Run verification after sparse reconstruction and rectification finish.
-
-## Viewing and rendering
-
-Open gaussians.ply in [SuperSplat](https://superspl.at/editor). The adjacent gaussians.pt stores learned tensors. Colors are view-independent. SfM scale is arbitrary and separate components have independent coordinate frames. Fusion blocks may duplicate points.
-
-The preview smooths positions and interpolates orientations along the longest registered sequence, starting with up to 30 seconds of motion. For a custom route choose a continuous interval, the matching model ID and a sequence prefix from the manifest. Adjust roll for sideways recordings.
-
-~~~powershell
-python render.py runs/capstone runs/capstone/fisheye_3dgs/full_10000_b4 --model 0 --sequence lens0/00_mid --start 50 --end 80 --roll 0 --output tour.mp4
-~~~
-
-## Recovery
-
-Run one job per checkout and output directory. Repeat the same command to reuse completed sparse stages, completed fusion blocks and finished training. For interrupted PatchMatch archive dense_reconstruction/full outside the project first. For interrupted training archive the incomplete training folder and restart from fusion. Intermediate PLY exports lack optimizer state. Use a fresh output when changing inputs or reconstruction settings.
 
 ## Historical runs
 
@@ -239,3 +188,22 @@ Run one job per checkout and output directory. Repeat the same command to reuse 
 | GoPro MAX projected pair | 352 / 352 | 1667624 |
 
 These measurements predate the unified runner and automatic camera path. Full datasets, trained models and external binaries are excluded. Review the licenses of COLMAP, FFmpeg, Ultralytics and its weights, PyTorch and gsplat before redistribution. The project owner has yet to select a repository license.
+
+## Comparing Gaussian counts on the same camera paths
+
+Each 20-second clip shows two Capstone models side by side. Both halves use the same camera position, orientation and field of view at every frame.
+
+| Model | Gaussians at export | Training step |
+|---|---:|---:|
+| Left · README walkthrough model | 2,276,428 | 50,000 |
+| Right · higher-count checkpoint | 3,240,990 | 3,659 |
+
+The training steps also differ, so any visible differences may reflect both Gaussian count and training progress.
+
+**Route 1 · Red door → long table → windows**
+
+![Synchronized views of the red door, long table and windows, with 2.28M Gaussians on the left and 3.24M on the right](assets/compare_original_walk.gif)
+
+**Route 2 · Office → glass booth → corridor**
+
+![Synchronized views of the office and glass corridor, with 2.28M Gaussians on the left and 3.24M on the right](assets/compare_glass_corridor.gif)

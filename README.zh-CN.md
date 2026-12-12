@@ -6,11 +6,10 @@
 
 ## 50,000 步最终模型漫游
 
-两段循环动画均由 Capstone 的最终模型渲染，每段 20 秒，模型包含 2,276,428 个高斯。
+动画由 Capstone 的最终模型渲染，模型包含 2,276,428 个高斯。
 
 ![最终模型漫游 1](assets/walk.gif)
 
-![最终模型漫游 2](assets/walk_glass_corridor.gif)
 
 ## 技术路线
 
@@ -179,34 +178,23 @@ runs/capstone/
         └── scene_walkthrough.mp4      # Optional perspective video
 ~~~
 
-## 在仓库根目录运行
 
-按素材选择一条命令，将示例文件名换成实际路径。
 
-~~~powershell
-python run.py mid.insv high.insv --output runs/capstone --preview
-python run.py --pair front.mp4 back.mp4 --output runs/paired --preview
-python run.py GS010039.360 --output runs/gopro --preview
-~~~
+## 同路线下的高斯点数对比
 
-多段 INSV 默认从零秒同步，非同步素材可加 --independent 禁用跨录像匹配。双路 MP4 按前、后顺序输入。GoPro 转换适用于两条 4096×1344 EAC 视频轨的 MAX 素材。两路各取 176°，机内拼接误差仍可能存在。
+每段动图长 20 秒，左右并排展示同一 Capstone 场景的两个模型。每一帧的相机位置、朝向和视场角均一致。
 
-另开终端查看进度，将路径换成本轮输出目录。
+| 模型 | 导出时的高斯点数 | 训练步数 |
+|---|---:|---:|
+| 左侧 · README 开头的漫游模型 | 2,276,428 | 50,000 |
+| 右侧 · 高点数模型的中间快照 | 3,240,990 | 3,659 |
 
-~~~powershell
-python progress360.py --output runs/capstone
-~~~
+两组的训练步数也不同，画面差异可能同时受到高斯点数和训练进度的影响。
 
-转换视频后开始统计抽帧。窗口每 5 秒刷新，关闭窗口后任务继续。首次可加 --extract-only 检查抽帧，再去掉该参数继续。
+**路线一 · 红门 → 长桌 → 窗边**
 
-## 查看结果
+![红门、长桌和窗边的同步漫游，左侧约 228 万高斯点，右侧约 324 万](assets/compare_original_walk.gif)
 
-- 稀疏注册报告在 sparse_reconstruction/outputs/reconstruction_report.json。
-- 稠密点云在 dense_reconstruction/full/fused.ply。
-- 默认模型目录为 fisheye_3dgs/full_10000_b4。将 gaussians.ply 拖入 SuperSplat，gaussians.pt 用于重新渲染，scene_walkthrough.mp4 可直接播放。
+**路线二 · 办公区 → 玻璃隔断 → 走廊**
 
-## 中断恢复
-
-同一仓库一次运行一个任务。使用相同输入和参数重跑，可复用已完成的稀疏阶段、融合分块和完整模型。PatchMatch 中断时先将未完成的 dense_reconstruction/full 移到工程外。训练中断时先移走未完成的训练目录，再从融合点云开始训练。中间 PLY 缺少优化器状态。
-
-历史实验结果与依赖许可见英文说明。公开仓库前请根据团队和学校要求确定代码许可证。
+![办公区和玻璃走廊的同步漫游，左侧约 228 万高斯点，右侧约 324 万](assets/compare_glass_corridor.gif)
