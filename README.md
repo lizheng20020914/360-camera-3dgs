@@ -32,23 +32,28 @@ Mid recording, lens 0, frame 100. White pixels contribute to training. Red marks
 
 ### 3. Combine temporal matching with vocabulary retrieval
 
-The operator walked several laps. Views of the same doorway can be minutes apart, outside a local time window. Temporal pairs connect nearby observations, while vocabulary retrieval proposes loop closures across the image database. COLMAP then checks geometric consistency.
+The operator walked several laps, so the same doorway might appear again minutes later. To find photographs of the same area, the [pair selection script](vocab_pairs.py) first proposes pairs by capture time, then adds pairs by visual similarity. A candidate pair is an opportunity to try matching two photographs. Camera poses are estimated later, from the matches that succeed.
 
-| Step | [Pair selection](vocab_pairs.py) and COLMAP configuration |
-|---|---|
-| SIFT | Maximum side 1920, first octave 0, feature limit 4096 per image |
-| Local pairs | ±20 frames within a lens sequence, plus ±1 s across synchronized recordings for all lens combinations |
-| Vocabulary | Up to 60,000 scene descriptors, 1,024 visual words, one round, six iterations |
-| Retrieval | Up to 512 features per query, 120 results, one neighbor, 64 checks |
-| Additional pairs | Skip frame differences of 20 or less, retain up to 10 results per query and deduplicate the union |
+1. **Extract local features.** COLMAP resizes each photograph to a maximum side of 1920 and uses SIFT to find features at places such as doorway corners and textured surfaces. Each feature has a numeric vector describing its surrounding pattern, called a *descriptor*. COLMAP extracts up to 4096 features and descriptors per image and saves them for later matching.
+2. **Pair photographs taken close in time.** Within one recording and lens, each image is paired with up to 20 preceding and 20 following frames, giving an interior frame up to 40 neighbors in its own sequence. Across the two synchronized recordings, images captured within one second of each other are also paired for every lens combination.
+3. **Build an index of local patterns.** The pipeline samples up to 60,000 descriptors from this scene and clusters similar vectors into 1024 *visual words*. Each word has an identifier and a representative vector for a kind of local pattern. Clustering runs for one round with six iterations to adjust the cluster centers.
+4. **Search for similar photographs using fewer features.** For retrieval, COLMAP uses up to 512 of the extracted features per image. It assigns each descriptor to its nearest visual word, then ranks up to 120 photographs by visual similarity. The saved features remain available for matching the selected image pairs.
 
-All 2,448 images were queried. Retrieval added 17,908 candidates to 55,456 local pairs. Of the combined 73,364 candidates, **48,559 passed geometric verification**. The aggregate count includes both local and retrieved matches.
+   The similarity score adds up contributions from local patterns assigned to the same visual word in both photographs. Closer patterns contribute more. Common patterns receive less weight, as do repeated similar patterns within one photograph. COLMAP then adjusts the total score for the feature content of both photographs and uses it to rank the results. [COLMAP scoring implementation](https://github.com/colmap/colmap/blob/4.1.1/src/colmap/retrieval/inverted_index.h#L228)
+
+5. **Add candidates farther apart in the recordings.** From the 120 highest-ranked results, the script skips images whose frame numbers differ by 20 or less from the query image. It keeps up to 10 of the remaining results per query, combines them with the time-based pairs, and records each image pair once. The larger initial list leaves room for candidates after nearby frames have been skipped.
+
+All 2,448 images were queried. Time-based pairing produced 55,456 candidate pairs, and retrieval added 17,908 more. After deduplication, there were 73,364 candidate pairs. COLMAP matched features in each pair and checked their geometric consistency. **48,559 pairs passed geometric verification**. The number of added pairs does not directly measure the number of successful loop closures.
 
 ### 4. Estimate camera poses and sparse geometry
 
-Incremental COLMAP SfM registers images, triangulates tracks and refines geometry with bundle adjustment. Each recording/lens combination shares one OPENCV_FISHEYE calibration. Initial focal length is the shorter side divided by π. The principal point stays centered while focal length and distortion are refined from an initially distortion-free equidistant projection.
+The previous stage found pairs of photographs worth matching. COLMAP finds corresponding details, such as the same doorway corner, in those pairs and uses their positions in the photographs to build the scene gradually. This is *incremental structure from motion* (SfM). Its results include a **camera pose** for each registered image, meaning where the camera was and which way it faced, and a set of 3D scene points.
 
-**2,439 of 2,448 images registered (99.63%)**, yielding **195,416 sparse points**. Both point-cloud illustrations use the same oblique projection, scale and height cut to expose the interior below the ceiling. Counts refer to the full clouds.
+When the same detail appears in several photographs, COLMAP combines the viewing directions to estimate where that detail lies in 3D. This is **triangulation**. As more images and points join the reconstruction, **bundle adjustment** repeatedly refines the camera parameters, poses, and point positions so that each 3D point projects as closely as possible onto its observed feature positions in the photographs.
+
+Fisheye cameras also need **intrinsics**, parameters that describe where a direction in space lands in the image. The pipeline uses the `OPENCV_FISHEYE` model. Images from the same recording and lens share one set of intrinsics, while other recording and lens combinations are estimated separately. The pipeline starts with a rough focal length equal to the shorter image side divided by π, places the principal point at the image center, and initializes distortion to zero. The principal point stays fixed during reconstruction while the other parameters are refined from the image matches.
+
+**2,439 of 2,448 images joined the reconstruction (99.63%)**, yielding **195,416 sparse points**. Both point-cloud illustrations use the same oblique projection, scale, and height cut to expose the interior below the ceiling. Counts refer to the full clouds.
 
 ![Oblique view of sparse COLMAP landmarks](assets/sparse.jpg)
 
