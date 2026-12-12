@@ -10,17 +10,9 @@ Windows + NVIDIA CUDA. [中文说明](README.zh-CN.md)
 
 Both 20-second loops were rendered from the final Capstone model (2,276,428 Gaussians).
 
-**Route 1 · Red door to the window-side desks**
+![Final model walkthrough 1](assets/walk.gif)
 
-The camera follows the same path and viewing angles as the 10,000-step baseline.
-
-![50,000-step reconstruction, walking from the red door to the desks and windows](assets/walk.gif)
-
-**Route 2 · Workspace to the glass corridor**
-
-The camera passes the glass partition and turns down the corridor.
-
-![50,000-step reconstruction, passing the glass partition and entering the corridor](assets/walk_glass_corridor.gif)
+![Final model walkthrough 2](assets/walk_glass_corridor.gif)
 
 ## Reconstruction pipeline
 
