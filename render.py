@@ -9,6 +9,7 @@ from scipy.spatial.transform import Rotation, Slerp
 import torch
 from gsplat import rasterization
 from pipeline360 import load_tools, read_images
+from fisheye360 import gaussian_colors
 
 
 @torch.no_grad()
@@ -21,8 +22,10 @@ def main():
     parser.add_argument("--start", type=float)
     parser.add_argument("--end", type=float)
     parser.add_argument("--roll", type=float, default=0, help="Camera roll in degrees")
+    parser.add_argument("--look-right", type=float, default=0, help="Turn the perspective view right by this many degrees")
     parser.add_argument("--seconds", type=int, default=18)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--checkpoint", type=Path, help="Render the parameters in a full training checkpoint")
     args = parser.parse_args()
     folder = args.project/"sparse_reconstruction/outputs/sparse"/args.model
     groups = {}
@@ -41,11 +44,18 @@ def main():
     centers = -rotations.inv().apply([v["tvec"] for v in views])
     path = PchipInterpolator(frames, gaussian_filter1d(centers, 1, axis=0))
     orientation = Slerp(frames, rotations)
-    roll = Rotation.from_euler("z", args.roll, degrees=True)
-    cloud = torch.load(args.training/"gaussians.pt", map_location="cuda", weights_only=True)
+    look = Rotation.from_euler("z", args.roll, degrees=True) * Rotation.from_euler("y", -args.look_right, degrees=True)
+    if args.checkpoint is None:
+        cloud = torch.load(args.training/"gaussians.pt", map_location="cuda", weights_only=True)
+    else:
+        checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True, mmap=True)
+        print(f"Rendering checkpoint step {checkpoint['step']}", flush=True)
+        cloud = {key: value.cuda() for key, value in checkpoint["params"].items()}
+        del checkpoint
+    colors, degree = gaussian_colors(cloud)
     params = dict(means=cloud["means"], quats=torch.nn.functional.normalize(cloud["quats"]),
                   scales=cloud["log_scales"].exp(), opacities=cloud["opacity_logits"].sigmoid(),
-                  colors=cloud["color_logits"].sigmoid())
+                  colors=colors, sh_degree=degree)
     intrinsics = torch.tensor([[[980,0,960],[0,980,540],[0,0,1]]],device="cuda",dtype=torch.float32)
     output = args.output or args.training/"scene_walkthrough.mp4"
     if output.exists():
@@ -58,7 +68,7 @@ def main():
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         for t in np.linspace(start,end,30*args.seconds):
             matrix = np.eye(4)
-            matrix[:3,:3] = (roll*orientation(t)).as_matrix()
+            matrix[:3,:3] = (look*orientation(t)).as_matrix()
             matrix[:3,3] = -matrix[:3,:3] @ path(t)
             camera = torch.as_tensor(matrix,device="cuda",dtype=torch.float32)[None]
             rgb = rasterization(**params,viewmats=camera,Ks=intrinsics,width=1920,height=1080,packed=False)[0]

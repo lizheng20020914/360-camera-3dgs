@@ -219,6 +219,8 @@ These 20-second walkthroughs compare the fixed-RGB baseline with the native-reso
 
 The SH1 run was warm-started from its own step-610 PLY after an interruption, resetting the optimizer and learning-rate scheduler. The two snapshots differ in resolution, color representation, training history and step count, so the clips show their combined effect.
 
+See the [training commands](Getting_started.md#native-resolution-sh1-training) for SH1, the adaptive position learning rate, PLY warm starts and checkpoint resume.
+
 **Route 1 · Red door → long table → windows**
 
 ![Route 1 with the fixed-RGB baseline on the left and native-resolution SH1 on the right](assets/compare_rgb3659_sh1_4600_red_door_to_windows.gif)

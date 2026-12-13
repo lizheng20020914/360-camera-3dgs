@@ -49,6 +49,14 @@ class FisheyeViews:
                     radial_coeffs=torch.tensor([dist], dtype=torch.float32))
 
 
+def gaussian_colors(params):
+    rgb = params["color_logits"].sigmoid()
+    if "sh_rest" in params:
+        dc = (rgb - .5) / .28209479177387814
+        return torch.cat((dc[:, None], params["sh_rest"]), dim=1), 1
+    return rgb, None
+
+
 def render_fisheye(gaussians, frame, sh_degree=None):
     """Pass activated gsplat tensors (means, quats, scales, opacities, colors)."""
     from gsplat import rasterization

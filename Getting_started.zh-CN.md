@@ -164,11 +164,16 @@ $training = Join-Path $project 'fisheye_3dgs/full_10000_b4'
 | 参数 | 含义 |
 |---|---|
 | --from-fused | 从融合点云最多抽取 200 万点，随机种子为 360。 |
+| --initial-points | 与 `--from-fused` 一起使用，指定精确的采样点数。 |
+| --max-points | 高斯点数上限，默认 250 万。 |
 | --all-views | 每轮打乱全部已注册视图的顺序，并导出阶段性 PLY。 |
 | --adaptive | 第 100 步及之后每逢 400 的整数倍执行增密和剪枝，至第 8000 步。 |
-| --steps | 优化器更新总次数。 |
+| --steps | 全局目标步数。从第 610 步继续到 10,000 步时，还会执行 9,390 次更新。 |
 | --batch-size | 每次更新累计的不同视图数量。 |
 | --size | 训练图像最大边长，单位为像素。 |
+| --sh-degree | `0` 为固定 RGB（默认），`1` 为一阶球谐颜色，允许颜色随视角变化。 |
+| --adaptive-position-lr | 与 `--all-views` 一起使用，每轮遍历结束后根据平均训练损失调整高斯位置学习率。 |
+| --checkpoint-every | 设为正数后，按步数间隔保存最新的完整检查点。默认 `0` 表示关闭。 |
 
 如果只想先验证显卡和训练环境，使用下面的短测试。它仍会加载融合点云，结果写入单独目录。
 
@@ -177,6 +182,40 @@ $training = Join-Path $project 'fisheye_3dgs/full_10000_b4'
 ~~~
 
 查看 progress.json 中的最终步数和 finished 时间戳确认完成。用 SuperSplat 打开 gaussians.ply，保留 gaussians.pt 供后续渲染。report.json 记录损失和评估视图。评估视图来自已注册训练集，指标用于观察训练过程。
+
+### 原始分辨率 SH1 训练
+
+Capstone 项目使用 `--size 3840` 保留 3840 × 3840 的原始鱼眼图。位置学习率从 `0.00012` 开始。连续两轮的平均训练损失都未比历史最佳改善至少 1% 时减半，最低为 `0.000012`。其他参数组使用固定学习率。`--adaptive` 单独控制高斯分裂和剪枝。
+
+~~~powershell
+$sh1 = Join-Path $project 'fisheye_3dgs/sh1_native'
+$settings = @('--project', $project, '--model-id', $model, '--all-views', '--adaptive',
+              '--steps', '10000', '--batch-size', '4', '--size', '3840',
+              '--sh-degree', '1', '--adaptive-position-lr', '--max-points', '3500000',
+              '--checkpoint-every', '200')
+& $trainPython train.py @settings --output $sh1 --from-fused --initial-points 3000000
+~~~
+
+### 从高斯 PLY 热启动
+
+使用同一项目坐标系下导出的高斯 PLY，其球谐系数需与 `--sh-degree` 匹配。把 `--start-step` 设为 PLY 实际导出时的步数。下例读取第 610 步快照，从第 611 步开始更新。Adam、学习率调度器和分裂分数会重新初始化。全局步数也决定从固定随机种子生成的视图顺序中的哪个位置开始。
+
+~~~powershell
+$warm = Join-Path $project 'fisheye_3dgs/sh1_warm610'
+$ply = Join-Path $sh1 'gaussians_step610.ply'  # 单独保留的第 610 步 gaussians.ply 副本。
+& $trainPython train.py @settings --output $warm --warm-start-ply $ply --start-step 610
+~~~
+
+### 从完整检查点续训
+
+`checkpoint.pt` 保存已完成步数、高斯参数、Adam 状态、调度器状态、分裂分数和当前轮已累计的损失。设定正数间隔后，会在首次更新、间隔整数倍、`--all-views` 每轮结束和训练最后一步保存。最新的完整检查点会替换旧文件。
+
+确认旧任务已停止后，选择一个新的输出目录。沿用原任务的工程、模型编号、分辨率、批量大小、视图模式、分裂和剪枝设置、SH 阶数、位置学习率模式及点数上限。起始步数由检查点读取，`--steps` 必须大于已保存的步数。
+
+~~~powershell
+$resume = Join-Path $project 'fisheye_3dgs/sh1_resumed'
+& $trainPython train.py @settings --output $resume --resume-checkpoint "$warm/checkpoint.pt"
+~~~
 
 ## 渲染漫游视频
 
@@ -194,6 +233,8 @@ $training = Join-Path $project 'fisheye_3dgs/full_10000_b4'
 
 --start 和 --end 是按每秒一帧抽取后的源帧编号。--seconds 决定成片时长。画面侧倾时，可用 --roll 按角度旋转视图。
 
+要渲染训练中的模型，可以加上 `--checkpoint "$training/checkpoint.pt"`，并用 `--output` 指定新的输出文件。
+
 ## 中断恢复
 
 先确认旧任务已经停止写入。需要新目录时，将中断产生的目录移到工程外保存。
@@ -203,7 +244,7 @@ $training = Join-Path $project 'fisheye_3dgs/full_10000_b4'
 | 抽帧至去畸变 | 重复原命令。state.json 记录已完成阶段，报错时查看 logs 和 last_error.json。 |
 | PatchMatch，尚未生成分段清单 | 移走未完成的 dense_reconstruction/full，再执行稠密命令。 |
 | 分段融合 | 几何深度图、法线图和 segments/manifest.json 完整时，执行 python segmented_fusion.py $dense $source，复用已完成分块。 |
-| 训练 | 移走未完成的训练目录，或手动指定新目录，从融合点云重新训练。中间 PLY 缺少优化器状态。 |
-| 视频导出 | 复用 gaussians.pt，指定新的 MP4 输出路径。 |
+| 训练 | 指定新的训练目录，根据保留的文件选择[完整检查点续训](#从完整检查点续训)、[PLY 热启动](#从高斯-ply-热启动)或从融合点云重新训练。 |
+| 视频导出 | 复用 gaussians.pt 或 checkpoint.pt，指定新的 MP4 输出路径。 |
 
 完整文件位置见[中文 README](README.zh-CN.md)。
