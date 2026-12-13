@@ -207,3 +207,22 @@ The training steps also differ, so any visible differences may reflect both Gaus
 **Route 2 · Office → glass booth → corridor**
 
 ![Synchronized views of the office and glass corridor, with 2.28M Gaussians on the left and 3.24M on the right](assets/compare_glass_corridor.gif)
+
+## Native-resolution SH1 comparison
+
+These 20-second walkthroughs compare the fixed-RGB baseline with the native-resolution SH1 checkpoint on the same two camera paths. Both sides use the same camera position, orientation and field of view at every frame. Each run began with the same 3 million fused points and used a 3.5 million Gaussian cap.
+
+| Model | Fisheye training resolution | Color | Position learning rate | Step | Gaussians |
+|---|---:|---|---|---:|---:|
+| Left · Fixed-RGB baseline | 1920 × 1920 | Fixed RGB | Fixed at 0.00012 | 3,659 | 3,240,990 |
+| Right · Native-resolution SH1 | 3840 × 3840 | First-order spherical harmonics | Adaptive, still at 0.00012 at export | 4,600 | 3,298,058 |
+
+The SH1 run was warm-started from its own step-610 PLY after an interruption, resetting the optimizer and learning-rate scheduler. The two snapshots differ in resolution, color representation, training history and step count, so the clips show their combined effect.
+
+**Route 1 · Red door → long table → windows**
+
+![Route 1 with the fixed-RGB baseline on the left and native-resolution SH1 on the right](assets/compare_rgb3659_sh1_4600_red_door_to_windows.gif)
+
+**Route 2 · Office → glass booth → corridor**
+
+![Route 2 with the fixed-RGB baseline on the left and native-resolution SH1 on the right](assets/compare_rgb3659_sh1_4600_office_to_glass_corridor.gif)
